@@ -8,3 +8,11 @@ Refer to the pages on the left-hand side to get more information on different pa
 Have a skim through sections S and D of [FSAI 2025 Rules](https://www.imeche.org/docs/default-source/1-oscar/formula-student/2025/rules/fs-ai-2025-rules---v1-0.pdf)
 
 To get an understanding of what the competition is about
+
+
+## Reading Papers
+Reading papers and implementing them from scratch is a highly valueable skill.
+
+Once comfortable with ROS2 and running different nodes.
+
+Have a look at this [paper](https://arxiv.org/pdf/2202.07008) to get ideas of where to go next.
