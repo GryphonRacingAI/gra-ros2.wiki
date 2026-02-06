@@ -1,0 +1,1 @@
+Go the the issues tab and make sure to filter issues by label `faq`.
