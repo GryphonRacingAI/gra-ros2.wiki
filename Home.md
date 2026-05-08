@@ -7,7 +7,9 @@ Refer to the pages on the left-hand side to get more information on different pa
 ## Competition Rules and Overview
 Have a skim through sections S and D of [FSAI 2026 Rules](https://www.imeche.org/docs/default-source/1-oscar/formula-student/2026/rules/fs-ai-2026-rules-v1.pdf?sfvrsn=2)
 
-To get an understanding of what the competition is about
+To get an understanding of what the competition is about.
+
+All documents related to FSAI can be found [here](https://www.imeche.org/events/formula-student/team-information/forms-and-documents)
 
 
 ## Reading Papers
