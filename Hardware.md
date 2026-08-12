@@ -2,4 +2,4 @@ The hardware we are using are: [Zed 2i Camera](https://www.stereolabs.com/en-gb/
 
 ### Bringup Package
 Allows us to launch the hardware present in the sensor platform.
-- `ros2 launch bringup sensor_brinup.launch.py`
+- `ros2 launch bringup sensor_bringup.launch.py`

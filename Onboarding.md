@@ -6,7 +6,7 @@ Goal: get someone from “just joined” to **running the sim stack and shipping
 
 Related wiki pages (read these next, don’t duplicate them here):
 - [Getting Started](Getting-Started) — Docker / Apptainer / dual-boot setup paths
-- [Control](Control) — pure pursuit today, MPPI / MATLAB direction
+- [Control](Control) — MPPI path + historical pure pursuit / MATLAB notes
 - [Path Planning](Path-Planning) — sim wiring notes (`/perfect_*` topics)
 - [Hardware](Hardware) — ZED 2i + VLP-16 bringup
 - [Bag Collection](Bag-Collection) — recorded topics / bag sessions
@@ -79,9 +79,13 @@ Full detail: **[Getting Started](Getting-Started)**.
 **Gotchas the README alone under-sells:**
 - Perception / SLAM / planning expect a **Python venv** (`ros_venv` or Apptainer `virtual_env`) with package `requirements.txt` / `fastslam64` installed — see package READMEs.
 - Gazebo needs mesh path: `export GZ_SIM_RESOURCE_PATH=$HOME/colcon_ws/install/simulation/share/` (or the Apptainer equivalent in `tasks.json`).
-- Submodule: `zed-ros2-wrapper` → [stereolabs/zed-ros2-wrapper](https://github.com/stereolabs/zed-ros2-wrapper). Clone with submodules when you need real ZED bringup.
+- Submodule: `zed-ros2-wrapper` → [stereolabs/zed-ros2-wrapper](https://github.com/stereolabs/zed-ros2-wrapper). Prefer `git clone --recurse-submodules` (or `git submodule update --init`) when you need real ZED bringup.
 - SLAM depends on org fork: `pip install git+https://github.com/GryphonRacingAI/fastslam64.git` (CUDA toolkit if `pycuda` fails).
-- Multi-node day-to-day: `tmux` + [run_nodes gist](https://gist.github.com/PrabodhGyawali/ff1444eb6042faefe5beabe3d6b0bb50), or VS Code tasks from root `tasks.json`.
+- Multi-node day-to-day: `tmux` + [run_nodes gist](https://gist.github.com/PrabodhGyawali/ff1444eb6042faefe5beabe3d6b0bb50). Root `tasks.json` is Apptainer-oriented and **partly stale** (still names removed nodes like `pure_pursuit.py` / `ackermann_to_cmdvel_node.py`) — prefer package READMEs for current entrypoints.
+- After Gazebo sessions: `pkill gz` (sim README) so the sim fully dies.
+- Always pass `use_sim_time:=true` on nodes **and** RViz when running against sim, or TF timestamps fight you.
+- ZED **NEURAL** depth optimizes on first use — do not enable cold on competition hardware.
+- VLP-16 Hi-Res needs `VLP16_hires_db.yaml`, not the default VLP16 db (bringup README).
 
 ---
 
@@ -91,25 +95,26 @@ Workspace is intended to live as `~/colcon_ws/src` (clone contents into `src`).
 
 | Path | Role |
 |------|------|
-| `simulation/` | Gazebo Harmonic worlds, ADS-DV model, tracks, `dynamic_event.launch.py`, perfect SLAM helpers |
-| `perception/` | YOLO / ultralytics_ros cone detection (+ cloud) |
-| `slam/` | FastSLAM node (`fastslam_node.py`) |
-| `path_planning/` | `pathfinder.py` centreline from cone map |
-| `control/` | Pure pursuit + Ackermann→Twist; MPPI work in progress (see [Control](Control)) |
-| `common_msgs/` | Shared message definitions (e.g. cone arrays) |
-| `bringup/` | Sensor platform launch (`sensor_brinup.launch.py` — note spelling) |
-| `fsai_api/` | Vehicle / FSAI API bridge |
-| `mission_supervisor/` | Mission selection / node orchestration (still a growth area; see issue #31) |
-| `zed-ros2-wrapper/` | Stereolabs ZED ROS2 submodule |
-| `path_generator.py` | Root utility script (not a ROS package) |
-| `tasks.json` | VS Code / Apptainer task runners for full-stack launch |
+| `simulation/` | Gazebo Harmonic ADS-DV + tracks, ROS–GZ bridge, `dynamic_event.launch.py`, `perfect_*` oracles, teleop (best-documented package) |
+| `perception/` | Nested layout: `perception/src/ultralytics_ros/` (YOLO + depth→3D cones) |
+| `slam/` | `fastslam_node.py` (+ `evaluator.py`); pip dep on org fork `fastslam64` |
+| `path_planning/` | `scripts/pathfinder.py` local centreline planner (not `fsd_path_planning` despite old `package.xml` text) |
+| `control/` | Current installed entrypoint: `mppi_ros_modified.py` (+ `path_processor.py`, `config/mppi_params.yaml`). See [Control](Control) for older PP / MATLAB notes |
+| `common_msgs/` | Shared msgs (`Cone` / `ConeArray`; also LogicalCamera* msgs) |
+| `bringup/` | Real-car sensor launch: `bringup/launch/sensor_bringup.launch.py` (+ `startup_tmux.sh`) |
+| `fsai_api/` | ROS↔VCU CAN bridge (`ackermann_can`, wheel speed, `VCU2AI.msg`) |
+| `mission_supervisor/` | ament_python scaffold (`mission_supervisor_node`, `autonomous_demo`, `lap_counter`) — stub, not wired into full stack (issue #31) |
+| `zed-ros2-wrapper/` | Stereolabs ZED ROS2 **git submodule** |
+| `path_generator.py` | Root clutter: offline CSV path util (not a ROS package) |
+| `tasks.json` | VS Code tasks for uni Apptainer (`ros_jazzy.sif`) — useful but drift-prone |
 
-**Nominal topic chain (sim, “perfect” bypass for planning):**
-- Perception / perfect cones → SLAM or `/perfect_cone_*`
-- Pathfinder often remapped in tasks to `/perfect_cone_map` while iterating — see [Path Planning](Path-Planning)
-- Control: `/path` + `/odom` → `/ackermann_cmd` → `/cmd_vel`
+**Nominal topic chain (sim, with perfect oracles while iterating):**
+- Perception or `perfect_perception` → SLAM or `perfect_SLAM` / perfect cone map topics
+- Pathfinder (see [Path Planning](Path-Planning) for `/perfect_*` remaps)
+- Control: `mppi_ros_modified.py` with `--params-file …/control/config/mppi_params.yaml`
+- On car: `fsai_api` bridges Ackermann / CAN to the VCU
 
-Treat **REP-105** frame conventions as law; recent commits explicitly cleaned frame conflicts.
+Treat **REP-105** frame conventions as law; mid-2026 commits explicitly cleaned frame conflicts (map cones → plan in `base_link` → `/path` in `odom`; viz often in `map`).
 
 ---
 
@@ -123,9 +128,9 @@ Treat **REP-105** frame conventions as law; recent commits explicitly cleaned fr
    ```
 4. In other terminals (venv sourced where needed), bring up pieces from README / `tasks.json`:
    - Perception launch **or** perfect perception topics
-   - Perfect SLAM / real SLAM
+   - `perfect_SLAM` / real `fastslam_node.py`
    - `pathfinder.py`
-   - Pure pursuit + ackermann converter
+   - `ros2 run control mppi_ros_modified.py --ros-args --params-file ~/colcon_ws/src/control/config/mppi_params.yaml`
 5. Prove you can inspect the graph: `ros2 node list`, `ros2 topic list`, `ros2 topic echo` on `/path` or cone topics.
 6. Open RViz with `use_sim_time:=true` and Fixed Frame `map` when using map-frame viz.
 7. Pick a **good first issue** (label `good first issue` / `doc`) — e.g. Docker docs (#28) — and open a small PR.
@@ -138,11 +143,11 @@ Success for day one is **not** a full autonomous lap. Success is: sim up, topics
 
 Pick **one** lane; depth beats thrashing.
 
-1. **Simulation & tooling** — tracks, launch args, VS Code/Apptainer tasks, Docker onboarding (#28), CarMaker-related issues (#25, #43–45).
+1. **Simulation & tooling** — tracks, launch args, fix `tasks.json` drift, Docker onboarding (#28), CarMaker-related issues (#25, #43–45).
 2. **Perception** — ultralytics env hardening, logging macros (#30), cone quality on bags ([Bag Collection](Bag-Collection)).
 3. **SLAM** — FastSLAM config, CUDA install docs, map/pose stability vs perfect SLAM baseline.
 4. **Planning** — centreline quality per event (`acceleration` / `skidpad` / `autocross` / `trackdrive` / `mppi_track`), viz markers, topic remaps.
-5. **Control** — pure pursuit tuning → MPPI / Nav2 / MATLAB path documented on [Control](Control).
+5. **Control** — MPPI param tuning on `mppi_track` / skidpad with perfect path; see [Control](Control) for MATLAB / Nav2 research notes.
 6. **Integration** — mission supervisor (#31), bringup, bag recording (#32), end-to-end tmux script maintenance.
 
 Work style:
@@ -154,11 +159,14 @@ Work style:
 
 ## 7. How we run the “full” stack today
 
-Canonical commands live in the root README. Practical Apptainer-oriented orchestration is in **`tasks.json`** (“Run Full ROS2 System” depends on sim skidpad + perception + pathfinder + perfect SLAM + RViz).
+Canonical commands live in the root README + each package README. Apptainer-oriented orchestration is in **`tasks.json`** (“Run Full ROS2 System”), but treat it as a **hint**, not ground truth — entrypoint names have drifted.
 
-Control pair often launched as Pure Pursuit + `ackermann_to_cmdvel`. README also documents `mppi_ros_modified.py` for the newer control path.
+Current control entrypoint in-tree:
+```bash
+ros2 run control mppi_ros_modified.py --ros-args --params-file ~/colcon_ws/src/control/config/mppi_params.yaml
+```
 
-When debugging autonomy, bisect with **perfect** topics (perfect cones / perfect odom / perfect SLAM) before blaming the controller.
+When debugging autonomy, bisect with **perfect** oracles (`perfect_perception` / `perfect_SLAM` / `perfect_path`) before blaming the controller. Prefer sim event `skidpad` or `mppi_track` while learning.
 
 ---
 
@@ -180,15 +188,17 @@ This section is for the incoming TD. Update it at season end.
 
 ### 8.2 What works vs what’s aspirational
 
-**Works (as of mid-2026 commits):** functional perception → SLAM → planning → control pipeline in sim; skidpad-oriented task bundle; path viz; multiple event tracks including autocross FSG 2019; frame cleanup toward REP-105.
+**Works (as of mid-2026 commits):** functional perception → SLAM → planning → control pipeline in sim; path viz; multiple event tracks including autocross FSG 2019 + `mppi_track`; frame cleanup toward REP-105; MPPI control entrypoint in `control/`.
 
 **In flight / thin:**
-- Mission supervisor completeness (#31)
-- Docker-first onboarding polish (#28)
+- Mission supervisor still a stub (#31)
+- Docker-first onboarding polish (#28) — good first issue
 - Bag corpus completeness (#32, wiki Bag Collection)
 - IPG CarMaker integration (#25, #43–45)
-- Control evolution beyond pure pursuit (MPPI / MATLAB / Nav2 — see Control wiki)
-- Hardware bringup docs sparse (typo’d launch name still in wiki)
+- Docs drift: root README duplicates SLAM block; `tasks.json` names removed control nodes; `path_planning/package.xml` still mentions `fsd_path_planning`
+- No `.github/` CI, CONTRIBUTING.md, or CODEOWNERS yet
+- License mix: root/sim AGPL-3.0 vs `mission_supervisor` Apache-2.0; many `package.xml` licenses still `TODO`
+- Hardware bringup: confirm wiki [Hardware](Hardware) launch name matches `sensor_bringup.launch.py`
 
 ### 8.3 External / sibling repos
 
@@ -209,11 +219,12 @@ This section is for the incoming TD. Update it at season end.
 
 ### 8.5 Suggested TD priorities for next season
 
-1. Keep **sim → one-button onboarding** green (Docker + Apptainer both documented and tested each term).
-2. Freeze a **“competition launch”** (tmux or supervisor) and treat regressions as release blockers.
-3. Grow bag / FSOCO-style data loop so perception isn’t sim-only.
-4. Decide control architecture early (PP vs MPPI vs Nav2) and kill parallel dead ends.
-5. Keep this wiki page honest — delete stale commands when launches change.
+1. Keep **sim → one-button onboarding** green (Docker + Apptainer both documented and tested each term); sync `tasks.json` with real entrypoints.
+2. Freeze a **“competition launch”** (tmux or mission supervisor) and treat regressions as release blockers.
+3. Add minimal **CI + CONTRIBUTING** so PRs don’t depend on tribal review norms.
+4. Grow bag / FSOCO-style data loop so perception isn’t sim-only (#32).
+5. Commit to **MPPI (or Nav2/MATLAB)** as the control path and retire dead docs.
+6. Keep this wiki honest — delete stale commands when launches change.
 
 ---
 
@@ -244,4 +255,4 @@ This section is for the incoming TD. Update it at season end.
 - Update when: launch commands change, package ownership changes, competition year rolls  
 - Prefer linking package READMEs over pasting long install blocks that will rot  
 
-_Last drafted for handover: Aug 2026. Incoming TD: replace ownership table and strike anything that shipped or died._
+_Last updated: Aug 2026 (reconciled against package entrypoints + open issues). Incoming TD: replace ownership table and strike anything that shipped or died._
